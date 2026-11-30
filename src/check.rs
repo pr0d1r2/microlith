@@ -1448,8 +1448,23 @@ pub fn needs(text: &str) -> Vec<(String, Vec<String>)> {
 
 #[must_use]
 pub fn has_needs_column(text: &str) -> bool {
-    text.lines()
-        .any(|l| l.to_ascii_lowercase().contains("| needs |"))
+    text.lines().collect::<Vec<_>>().windows(3).any(|window| {
+        let [line, separator, row] = window else {
+            return false;
+        };
+        needs_header(line)
+            && separator.trim_start().starts_with('|')
+            && milestone_row(row)
+    })
+}
+
+fn needs_header(line: &str) -> bool {
+    let fields = crate::id::cells(line);
+    ["id", "needs", "tasks"].iter().all(|name| {
+        fields
+            .iter()
+            .any(|field| field.trim().eq_ignore_ascii_case(name))
+    })
 }
 
 /// V53: each `| M<n> |` row's id and the version its SCOPE cell says it
@@ -2741,5 +2756,23 @@ mod tests {
         let text = "## \u{a7}T TASKS\n| id | scope | tasks | done-when |\n|---|---|---|---|\n| M1 | one | T1 | done |\n";
         assert_eq!(milestones(text), vec![("M1".to_owned(), vec![1])]);
         assert!(milestone_dependencies_valid(text).is_empty());
+    }
+
+    #[test]
+    fn needs_is_read_only_from_the_milestone_header_cells() {
+        let text = "The optional column is `| needs |`.\n\n\
+            | id | scope |needs| tasks | done-when |\n|---|---|---|---|---|\n\
+            | M1 | one | M9 | T1 | done |\n";
+        assert!(has_needs_column(text));
+        assert_eq!(milestones(text), vec![("M1".to_owned(), vec![1])]);
+        assert_eq!(needs(text), vec![("M1".to_owned(), vec!["M9".to_owned()])]);
+        assert_eq!(milestone_dependencies_valid(text).len(), 1);
+
+        let unrelated = "| id | scope | needs | tasks | done-when |\n|---|---|---|---|---|\n\
+            | X1 | note | M9 | T1 | done |\n\
+            | id | scope | tasks | done-when |\n|---|---|---|---|\n\
+            | M1 | one | T1 | done |\n";
+        assert!(!has_needs_column(unrelated));
+        assert_eq!(milestones(unrelated), vec![("M1".to_owned(), vec![1])]);
     }
 }
