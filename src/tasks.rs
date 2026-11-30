@@ -504,6 +504,32 @@ T2a|.|a todo task riding T2|-
         );
     }
 
+    const NEEDS_MILESTONES: &str = "## \u{a7}T TASKS\n\n\
+        | id | scope | needs | tasks | done-when |\n\
+        |---|---|---|---|---|\n\
+        | M1 | first | - | T1 | done |\n\
+        | M2 | later | M1 | T2 | done |\n\
+        T1|x|one|-\nT2|x|two|-\n";
+
+    const LEGACY_MILESTONE: &str =
+        "## \u{a7}T TASKS\n\n| M1 | first | T1 | done |\nT1|x|one|-\n";
+
+    #[test]
+    fn milestone_json_reports_needs_only_for_the_optional_column() {
+        let out = json("f", NEEDS_MILESTONES);
+        assert!(
+            out.contains(
+                "\"milestones\":[\
+                 {\"id\":\"M1\",\"ships\":null,\"needs\":[],\"tasks\":[\"T1\"],\"pending\":0},\
+                 {\"id\":\"M2\",\"ships\":null,\"needs\":[\"M1\"],\"tasks\":[\"T2\"],\"pending\":0}]"
+            ),
+            "{out}"
+        );
+
+        let legacy_out = json("f", LEGACY_MILESTONE);
+        assert!(!legacy_out.contains("\"needs\""), "{legacy_out}");
+    }
+
     /// The companion (V18): a declared milestone claiming nothing is still
     /// listed, with an empty array and zero pending -- dropping it would
     /// read exactly like a spec that never declared it.
