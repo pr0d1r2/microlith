@@ -1182,6 +1182,100 @@ pub fn tasks_in_one_milestone(text: &str) -> Vec<Violation> {
     out
 }
 
+/// Validate the optional milestone dependency column. Dependencies are
+/// `M<n>` ids separated by commas; the legacy four-column shape has none.
+#[must_use]
+#[allow(clippy::too_many_lines)]
+pub fn milestone_dependencies_valid(text: &str) -> Vec<Violation> {
+    if !has_needs_column(text) {
+        return Vec::new();
+    }
+    let rows: Vec<MilestoneNeed> = text
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| milestone_row(line))
+        .map(|(line, raw)| {
+            let fields = crate::id::cells(raw);
+            MilestoneNeed {
+                id: fields.get(1).unwrap_or(&"").trim().to_owned(),
+                needs: parse_needs(fields.get(3).copied().unwrap_or("-")),
+                line: line.saturating_add(1),
+            }
+        })
+        .collect();
+    let known: Vec<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+    let mut out = Vec::new();
+    for row in &rows {
+        for need in &row.needs {
+            if !known.contains(&need.as_str()) {
+                out.push(
+                    Violation::new(
+                        "V15",
+                        format!("{} needs unknown milestone {need}", row.id),
+                    )
+                    .why("a dependency must name a declared milestone")
+                    .try_(
+                        Fix::Judgment,
+                        "correct the milestone id or declare it",
+                    )
+                    .at(row.line),
+                );
+            }
+        }
+    }
+    for row in &rows {
+        if dependency_cycle(&row.id, &rows, &mut Vec::new(), &mut Vec::new()) {
+            out.push(Violation::new("V15", format!("milestone dependency cycle includes {}", row.id))
+                .why("milestones must form a DAG so dependency waves can advance")
+                .try_(Fix::Judgment, "remove a dependency from the cycle")
+                .at(row.line));
+        }
+    }
+    out
+}
+
+struct MilestoneNeed {
+    id: String,
+    needs: Vec<String>,
+    line: usize,
+}
+
+fn parse_needs(cell: &str) -> Vec<String> {
+    cell.split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "-")
+        .map(str::to_owned)
+        .collect()
+}
+
+#[allow(clippy::too_many_lines)]
+fn dependency_cycle(
+    id: &str,
+    rows: &[MilestoneNeed],
+    visiting: &mut Vec<String>,
+    done: &mut Vec<String>,
+) -> bool {
+    if visiting.iter().any(|x| x == id) {
+        return true;
+    }
+    if done.iter().any(|x| x == id) {
+        return false;
+    }
+    let Some(row) = rows.iter().find(|row| row.id == id) else {
+        return false;
+    };
+    visiting.push(id.to_owned());
+    let cycle = row
+        .needs
+        .iter()
+        .any(|need| dependency_cycle(need, rows, visiting, done));
+    visiting.pop();
+    if !cycle {
+        done.push(id.to_owned());
+    }
+    cycle
+}
+
 fn unclaimed(label: &str) -> Violation {
     Violation::new("V15", format!("{label} is in no milestone"))
         .why("88 tasks once belonged to none while two gates stayed green")
@@ -1312,14 +1406,47 @@ pub fn claims(text: &str) -> Vec<u32> {
 /// whichever milestone claims `7`.
 #[must_use]
 pub fn milestones(text: &str) -> Vec<(String, Vec<u32>)> {
+    let has_needs = has_needs_column(text);
     text.lines()
         .filter(|l| milestone_row(l))
         .map(|l| {
             let fields = crate::id::cells(l);
             let field = |n: usize| fields.get(n).copied().unwrap_or("").trim();
-            (field(1).to_owned(), expand_cell(field(3)))
+            (
+                field(1).to_owned(),
+                expand_cell(if has_needs { field(4) } else { field(3) }),
+            )
         })
         .collect()
+}
+
+/// Milestone ids and their optional dependency ids, in file order.
+#[must_use]
+#[allow(clippy::too_many_lines)]
+pub fn needs(text: &str) -> Vec<(String, Vec<String>)> {
+    let has_needs = has_needs_column(text);
+    text.lines()
+        .filter(|l| milestone_row(l))
+        .map(|l| {
+            let fields = crate::id::cells(l);
+            let field = |n: usize| fields.get(n).copied().unwrap_or("").trim();
+            let cell = if has_needs { field(3) } else { "-" };
+            (
+                field(1).to_owned(),
+                cell.split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty() && *s != "-")
+                    .map(str::to_owned)
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
+#[must_use]
+pub fn has_needs_column(text: &str) -> bool {
+    text.lines()
+        .any(|l| l.to_ascii_lowercase().contains("| needs |"))
 }
 
 /// V53: each `| M<n> |` row's id and the version its SCOPE cell says it
@@ -2569,5 +2696,31 @@ mod tests {
     fn a_citation_beside_backticks_still_counts() {
         let line = "V5: the cap in `format.rs` is measured (V21), not taste";
         assert_eq!(cited(line), vec!["V5", "V21"]);
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn milestone_needs_accept_a_dag_and_reject_unknown_or_cycle() {
+        let good = "## \u{a7}T TASKS\n| id | scope | needs | tasks | done-when |\n|---|---|---|---|---|\n| M1 | one | - | T1 | done |\n| M2 | two | M1 | T2 | done |\n";
+        assert!(milestone_dependencies_valid(good).is_empty());
+        let bad = good.replace("M1 | T2", "M9 | T2");
+        assert!(
+            milestone_dependencies_valid(&bad)
+                .iter()
+                .any(|v| v.msg.contains("unknown"))
+        );
+        let cycle = good.replace("| one | - |", "| one | M2 |");
+        assert!(
+            milestone_dependencies_valid(&cycle)
+                .iter()
+                .any(|v| v.msg.contains("cycle"))
+        );
+    }
+
+    #[test]
+    fn legacy_milestones_still_claim_their_tasks() {
+        let text = "## \u{a7}T TASKS\n| id | scope | tasks | done-when |\n|---|---|---|---|\n| M1 | one | T1 | done |\n";
+        assert_eq!(milestones(text), vec![("M1".to_owned(), vec![1])]);
+        assert!(milestone_dependencies_valid(text).is_empty());
     }
 }

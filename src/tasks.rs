@@ -232,14 +232,27 @@ fn selected(text: &str, statuses: &[String], next: bool) -> Vec<Task> {
 fn milestones_json(text: &str, rows: &[Task]) -> String {
     let items: Vec<String> = crate::check::ships(text)
         .into_iter()
-        .map(|(id, ships)| milestone_json(&id, ships.as_deref(), rows))
+        .zip(crate::check::needs(text))
+        .map(|((id, ships), (_, needs))| {
+            milestone_json(
+                &id,
+                ships.as_deref(),
+                dependency_json(&needs, crate::check::has_needs_column(text)),
+                rows,
+            )
+        })
         .collect();
     items.join(",")
 }
 
 /// One milestone. Its rows are the ones whose `milestone` field names it, so
 /// the array and the per-row field cannot disagree about who owns what (V7).
-fn milestone_json(id: &str, ships: Option<&str>, rows: &[Task]) -> String {
+fn milestone_json(
+    id: &str,
+    ships: Option<&str>,
+    dependency: String,
+    rows: &[Task],
+) -> String {
     let owned: Vec<&Task> = rows
         .iter()
         .filter(|t| t.milestone.as_deref() == Some(id))
@@ -247,12 +260,28 @@ fn milestone_json(id: &str, ships: Option<&str>, rows: &[Task]) -> String {
     let ids: Vec<String> =
         owned.iter().map(|t| crate::render::quote(&t.id)).collect();
     format!(
-        "{{\"id\":{},\"ships\":{},\"tasks\":[{}],\"pending\":{}}}",
+        "{{\"id\":{},\"ships\":{},{}\"tasks\":[{}],\"pending\":{}}}",
         crate::render::quote(id),
         claimed_json(ships),
+        dependency,
         ids.join(","),
         owned.iter().filter(|t| t.status != "x").count()
     )
+}
+
+fn dependency_json(needs: &[String], show: bool) -> String {
+    if show {
+        format!(
+            "\"needs\":[{}],",
+            needs
+                .iter()
+                .map(|n| crate::render::quote(n))
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+    } else {
+        String::new()
+    }
 }
 
 fn one_json(t: &Task) -> String {
