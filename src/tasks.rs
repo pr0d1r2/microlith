@@ -198,7 +198,7 @@ pub(crate) fn json_filtered(
         items.join(","),
         unread(text),
         crate::check::uses_milestones(text),
-        milestones_json(text, &rows)
+        milestones_json(text)
     )
 }
 
@@ -229,7 +229,8 @@ fn selected(text: &str, statuses: &[String], next: bool) -> Vec<Task> {
 /// not done, and V25 is where its status becomes a finding. The array is
 /// EMPTY, never absent, when the spec declares none -- a key that comes and
 /// goes makes every reader test before indexing (V52).
-fn milestones_json(text: &str, rows: &[Task]) -> String {
+fn milestones_json(text: &str) -> String {
+    let rows = tasks(text);
     let items: Vec<String> = crate::check::ships(text)
         .into_iter()
         .zip(crate::check::needs(text))
@@ -238,7 +239,7 @@ fn milestones_json(text: &str, rows: &[Task]) -> String {
                 &id,
                 ships.as_deref(),
                 dependency_json(&needs, crate::check::has_needs_column(text)),
-                rows,
+                &rows,
             )
         })
         .collect();
@@ -502,6 +503,18 @@ T2a|.|a todo task riding T2|-
             ),
             "{out}"
         );
+    }
+
+    #[test]
+    fn next_selection_does_not_hide_pending_tasks_from_other_milestones() {
+        let text = "## \u{a7}T TASKS\n\n\
+            | M1 | first | T1 | done |\n\
+            | M2 | later | T2 | done |\n\
+            T1|.|first task|-\nT2|~|second task|-\n";
+        let out = json_filtered("f", text, &[], true);
+        assert!(out.contains("\"tasks\":[{\"id\":\"T2\""), "{out}");
+        assert!(out.contains("{\"id\":\"M1\",\"ships\":null,\"tasks\":[\"T1\"],\"pending\":1}"), "{out}");
+        assert!(out.contains("{\"id\":\"M2\",\"ships\":null,\"tasks\":[\"T2\"],\"pending\":1}"), "{out}");
     }
 
     const NEEDS_MILESTONES: &str = "## \u{a7}T TASKS\n\n\
