@@ -65,6 +65,9 @@ pub use id::{cells, escape, unescape};
 // flattening and stays internal; the partition is the reading a consumer needs.
 pub use archive::ARCHIVE;
 pub use check::milestones;
+// ...and the optional dependency ids from the same milestone rows, so a
+// consumer never needs to re-parse the extension's column layout.
+pub use check::needs;
 // ...and the version each one ships as (V53), read from the same rows, so a
 // consumer ordering the backlog by release never re-reads the scope prose.
 pub use check::ships;
