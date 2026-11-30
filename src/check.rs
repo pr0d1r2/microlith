@@ -1225,7 +1225,10 @@ pub fn milestone_dependencies_valid(text: &str) -> Vec<Violation> {
     }
     for row in &rows {
         if dependency_cycle(&row.id, &rows, &mut Vec::new(), &mut Vec::new()) {
-            out.push(Violation::new("V15", format!("milestone dependency cycle includes {}", row.id))
+            out.push(Violation::new(
+                "V15",
+                format!("milestone {} depends on a dependency cycle", row.id),
+            )
                 .why("milestones must form a DAG so dependency waves can advance")
                 .try_(Fix::Judgment, "remove a dependency from the cycle")
                 .at(row.line));
@@ -2714,6 +2717,22 @@ mod tests {
             milestone_dependencies_valid(&cycle)
                 .iter()
                 .any(|v| v.msg.contains("cycle"))
+        );
+
+        let ancestor = cycle.replace(
+            "| M2 | two | M1 | T2 | done |",
+            "| M2 | two | M1 | T2 | done |\n| M3 | three | M2 | T3 | done |",
+        );
+        let ancestor_violations = milestone_dependencies_valid(&ancestor);
+        assert!(
+            ancestor_violations
+                .iter()
+                .any(|v| v.msg == "milestone M3 depends on a dependency cycle")
+        );
+        assert!(
+            !ancestor_violations
+                .iter()
+                .any(|v| v.msg == "milestone dependency cycle includes M3")
         );
     }
 
