@@ -198,7 +198,7 @@ pub(crate) fn json_filtered(
         items.join(","),
         unread(text),
         crate::check::uses_milestones(text),
-        milestones_json(text, &rows)
+        milestones_json(text)
     )
 }
 
@@ -229,17 +229,31 @@ fn selected(text: &str, statuses: &[String], next: bool) -> Vec<Task> {
 /// not done, and V25 is where its status becomes a finding. The array is
 /// EMPTY, never absent, when the spec declares none -- a key that comes and
 /// goes makes every reader test before indexing (V52).
-fn milestones_json(text: &str, rows: &[Task]) -> String {
+fn milestones_json(text: &str) -> String {
+    let rows = tasks(text);
     let items: Vec<String> = crate::check::ships(text)
         .into_iter()
-        .map(|(id, ships)| milestone_json(&id, ships.as_deref(), rows))
+        .zip(crate::check::needs(text))
+        .map(|((id, ships), (_, needs))| {
+            milestone_json(
+                &id,
+                ships.as_deref(),
+                dependency_json(&needs, crate::check::has_needs_column(text)),
+                &rows,
+            )
+        })
         .collect();
     items.join(",")
 }
 
 /// One milestone. Its rows are the ones whose `milestone` field names it, so
 /// the array and the per-row field cannot disagree about who owns what (V7).
-fn milestone_json(id: &str, ships: Option<&str>, rows: &[Task]) -> String {
+fn milestone_json(
+    id: &str,
+    ships: Option<&str>,
+    dependency: String,
+    rows: &[Task],
+) -> String {
     let owned: Vec<&Task> = rows
         .iter()
         .filter(|t| t.milestone.as_deref() == Some(id))
@@ -247,12 +261,28 @@ fn milestone_json(id: &str, ships: Option<&str>, rows: &[Task]) -> String {
     let ids: Vec<String> =
         owned.iter().map(|t| crate::render::quote(&t.id)).collect();
     format!(
-        "{{\"id\":{},\"ships\":{},\"tasks\":[{}],\"pending\":{}}}",
+        "{{\"id\":{},\"ships\":{},{}\"tasks\":[{}],\"pending\":{}}}",
         crate::render::quote(id),
         claimed_json(ships),
+        dependency,
         ids.join(","),
         owned.iter().filter(|t| t.status != "x").count()
     )
+}
+
+fn dependency_json(needs: &[String], show: bool) -> String {
+    if show {
+        format!(
+            "\"needs\":[{}],",
+            needs
+                .iter()
+                .map(|n| crate::render::quote(n))
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+    } else {
+        String::new()
+    }
 }
 
 fn one_json(t: &Task) -> String {
@@ -473,6 +503,44 @@ T2a|.|a todo task riding T2|-
             ),
             "{out}"
         );
+    }
+
+    #[test]
+    fn next_selection_does_not_hide_pending_tasks_from_other_milestones() {
+        let text = "## \u{a7}T TASKS\n\n\
+            | M1 | first | T1 | done |\n\
+            | M2 | later | T2 | done |\n\
+            T1|.|first task|-\nT2|~|second task|-\n";
+        let out = json_filtered("f", text, &[], true);
+        assert!(out.contains("\"tasks\":[{\"id\":\"T2\""), "{out}");
+        assert!(out.contains("{\"id\":\"M1\",\"ships\":null,\"tasks\":[\"T1\"],\"pending\":1}"), "{out}");
+        assert!(out.contains("{\"id\":\"M2\",\"ships\":null,\"tasks\":[\"T2\"],\"pending\":1}"), "{out}");
+    }
+
+    const NEEDS_MILESTONES: &str = "## \u{a7}T TASKS\n\n\
+        | id | scope | needs | tasks | done-when |\n\
+        |---|---|---|---|---|\n\
+        | M1 | first | - | T1 | done |\n\
+        | M2 | later | M1 | T2 | done |\n\
+        T1|x|one|-\nT2|x|two|-\n";
+
+    const LEGACY_MILESTONE: &str =
+        "## \u{a7}T TASKS\n\n| M1 | first | T1 | done |\nT1|x|one|-\n";
+
+    #[test]
+    fn milestone_json_reports_needs_only_for_the_optional_column() {
+        let out = json("f", NEEDS_MILESTONES);
+        assert!(
+            out.contains(
+                "\"milestones\":[\
+                 {\"id\":\"M1\",\"ships\":null,\"needs\":[],\"tasks\":[\"T1\"],\"pending\":0},\
+                 {\"id\":\"M2\",\"ships\":null,\"needs\":[\"M1\"],\"tasks\":[\"T2\"],\"pending\":0}]"
+            ),
+            "{out}"
+        );
+
+        let legacy_out = json("f", LEGACY_MILESTONE);
+        assert!(!legacy_out.contains("\"needs\""), "{legacy_out}");
     }
 
     /// The companion (V18): a declared milestone claiming nothing is still
