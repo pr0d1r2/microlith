@@ -24,8 +24,8 @@
 # to lead upstream, follow it, or fork from it -- what it may not do is differ
 # without anyone knowing which. Update `rev` and `sha256` together, in the
 # commit that makes the decision.
-rev = c322f0bb6db82163041930467f3ce32754d42827
-sha256 = 1eda122882902861e912d3775c8b45e7fbb51ca4f587f37854bfd4d470f6a601
+rev = fded8c5ecb3af60e4c818c193f22995503dc540b
+sha256 = 4aae0149d505d0e612aed2af6569b4c16ac62ce40935b88564e374c644662fdc
 source = https://github.com/JuliusBrussee/cavekit
 
 # WHAT THIS COPY LEADS WITH, and where the proposal for it stands.

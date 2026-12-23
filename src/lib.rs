@@ -271,7 +271,7 @@ pub fn format_markdown() -> &'static str {
 
 /// The provenance record for the vendored format.
 pub fn format_upstream() -> &'static str {
-    "rev = c322f0bb6db82163041930467f3ce32754d42827\nsha256 = 1eda122882902861e912d3775c8b45e7fbb51ca4f587f37854bfd4d470f6a601\nsource = https://github.com/JuliusBrussee/cavekit\n"
+    "rev = fded8c5ecb3af60e4c818c193f22995503dc540b\nsha256 = 4aae0149d505d0e612aed2af6569b4c16ac62ce40935b88564e374c644662fdc\nsource = https://github.com/JuliusBrussee/cavekit\n"
 }
 
 /// What a run produced: streams and an exit code. No I/O, so the whole
@@ -476,9 +476,9 @@ mod tests {
         assert_eq!(format_markdown(), include_str!("../FORMAT.md"));
         assert!(
             format_upstream()
-                .contains("rev = c322f0bb6db82163041930467f3ce32754d42827")
+                .contains("rev = fded8c5ecb3af60e4c818c193f22995503dc540b")
         );
-        assert!(format_upstream().contains("sha256 = 1eda122882902861e912d3775c8b45e7fbb51ca4f587f37854bfd4d470f6a601"));
+        assert!(format_upstream().contains("sha256 = 4aae0149d505d0e612aed2af6569b4c16ac62ce40935b88564e374c644662fdc"));
         assert!(
             format_upstream()
                 .contains("source = https://github.com/JuliusBrussee/cavekit")
