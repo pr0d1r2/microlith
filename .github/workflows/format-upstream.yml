@@ -76,7 +76,10 @@ jobs:
           # writing output to destination`. MEASURED -- the first draft of
           # this file did exactly that and failed every run. ls-remote also
           # needs no token and has no rate limit.
-          head=$(git ls-remote "$src" main | cut -f1)
+          # Ask for the branch ref explicitly. A bare `main` is a ref-pattern;
+          # if the upstream later exposes another matching ref, its output can
+          # make the raw URL invalid or make the comparison nondeterministic.
+          head=$(git ls-remote "$src" refs/heads/main | awk 'NF { print $1; exit }')
           [ -n "$head" ] || { echo "cannot resolve upstream main at $src" >&2; exit 1; }
           curl -fsSL "https://raw.githubusercontent.com/$repo/$head/FORMAT.md" -o upstream-FORMAT.md
           up=$(sha256sum upstream-FORMAT.md | cut -d' ' -f1)
